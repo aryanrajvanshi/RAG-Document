@@ -130,37 +130,51 @@ def test_sidebar_and_footer_excluded() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_merge_short_chunks_combines_small() -> None:
-    def _t(cid: str, text: str, tc: int) -> dict:
+def test_merge_combines_short_chunk_with_neighbour() -> None:
+    """A chunk below min_tokens merges forward into its successor."""
+    text_150 = "word " * 150   # ~150 tokens, below min_tokens=200
+    text_400 = "word " * 400   # ~400 tokens, above min_tokens
+
+    def _mk(cid: str, text: str, tc: int) -> dict:
         return {"chunk_id": cid, "source_url": "u", "heading_path": "",
                 "text": text, "token_count": tc}
 
-    tiny = [_t("a", "short", 10), _t("b", "also short piece of text here", 8)]
-    merged = _merge_short_chunks(tiny, min_tokens=200, max_tokens=1200)
-    # Two tiny chunks should be merged into one
-    assert len(merged) == 1
-    assert "short" in merged[0]["text"]
-    assert "also short" in merged[0]["text"]
+    c_short = _mk("a", text_150, 150)
+    c_long  = _mk("b", text_400, 400)
+    result = _merge_short_chunks([c_short, c_long], min_tokens=200, max_tokens=1200)
+    # 150 < 200 triggers merge; 150 + 400 = 550 <= 1200: merged into one chunk
+    assert len(result) == 1
+    assert result[0]["token_count"] > 200
 
 
-def test_merge_does_not_exceed_max() -> None:
-    """Chunks that would exceed max_tokens when merged are left separate."""
+def test_merge_blocked_when_would_exceed_max() -> None:
+    """When merging would exceed max_tokens, chunks stay separate if already >= min_tokens."""
     big_text = "word " * 300  # ~300 tokens
 
     def _chunk(cid: str) -> dict:
-        return {"chunk_id": cid, "source_url": "u", "heading_path": "", "text": big_text,
-                "token_count": 300}
+        return {"chunk_id": cid, "source_url": "u", "heading_path": "",
+                "text": big_text, "token_count": 300}
 
     c1, c2 = _chunk("a"), _chunk("b")
-    # min_tokens=350 triggers merge attempt; merged ≈600 <= 1200 so it merges
-    merged = _merge_short_chunks([c1, c2], min_tokens=350, max_tokens=1200)
-    assert len(merged) == 1
+    # Both at 300 tokens >= min_tokens=200: no merge needed, both kept
+    result = _merge_short_chunks([c1, c2], min_tokens=200, max_tokens=1200)
+    assert len(result) == 2
 
-    # Merge is blocked when it would exceed max_tokens
-    c3 = _chunk("c")
-    merged2 = _merge_short_chunks([c1, c2, c3], min_tokens=350, max_tokens=500)
-    # 300 + 300 = 600 > 500, so no merge
-    assert len(merged2) == 3
+    # min_tokens=350 triggers merge; 300+300=600 <= 1200: merges into one
+    result2 = _merge_short_chunks([c1, c2], min_tokens=350, max_tokens=1200)
+    assert len(result2) == 1
+
+    # min_tokens=350 triggers merge; 300+300=600 > max_tokens=500: blocked.
+    # Both chunks are 300 < min_tokens=350 and can't merge: dropped.
+    result3 = _merge_short_chunks([c1, c2], min_tokens=350, max_tokens=500)
+    assert len(result3) == 0
+
+
+def test_drop_irreducible_tiny_chunk() -> None:
+    """A singleton chunk below min_tokens with no merge partner is dropped."""
+    tiny = {"chunk_id": "x", "source_url": "u", "heading_path": "",
+            "text": "tiny", "token_count": 5}
+    assert _merge_short_chunks([tiny], min_tokens=200, max_tokens=1200) == []
 
 
 # ---------------------------------------------------------------------------

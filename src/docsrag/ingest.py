@@ -251,7 +251,58 @@ def extract_segments(html: str) -> list[Segment]:
                 _walk(child)
 
     _walk(content)
-    return segments
+    return _expand_large_code_segments(segments)
+
+
+def _expand_large_code_segments(segments: list[Segment], max_tokens: int = 950) -> list[Segment]:
+    """
+    Split any code segment that exceeds `max_tokens` into line-grouped sub-segments.
+    Each sub-segment gets its own complete ``` fence pair, so the "no mid-fence split"
+    invariant is maintained.  950 tokens leaves headroom for overlap in the final chunk.
+    """
+    result: list[Segment] = []
+    for seg in segments:
+        if seg.type != "code" or count_tokens(seg.content) <= max_tokens:
+            result.append(seg)
+            continue
+
+        lines = seg.content.split("\n")
+        fence_open = lines[0]   # e.g. "```python"
+        fence_close = lines[-1]  # "```"
+        code_lines = lines[1:-1]
+
+        # If any single content line exceeds max_tokens (e.g., an embedded
+        # base64-encoded image), the block cannot be meaningfully split and
+        # has no retrieval value — skip it entirely.
+        max_line_tokens = max(
+            (count_tokens(ln) for ln in code_lines if ln.strip()),
+            default=0,
+        )
+        if max_line_tokens > max_tokens:
+            continue
+
+        fence_overhead = count_tokens(fence_open + "\n" + fence_close)
+        buffer: list[str] = []
+        buf_tokens = fence_overhead
+
+        for line in code_lines:
+            line_tokens = count_tokens(line + "\n")
+            if buf_tokens + line_tokens > max_tokens and buffer:
+                sub = fence_open + "\n" + "\n".join(buffer) + "\n" + fence_close
+                result.append(Segment(type="code", level=0, content=sub,
+                                      heading_path=seg.heading_path))
+                buffer = [line]
+                buf_tokens = fence_overhead + line_tokens
+            else:
+                buffer.append(line)
+                buf_tokens += line_tokens
+
+        if buffer:
+            sub = fence_open + "\n" + "\n".join(buffer) + "\n" + fence_close
+            result.append(Segment(type="code", level=0, content=sub,
+                                  heading_path=seg.heading_path))
+
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -338,16 +389,20 @@ def _merge_short_chunks(
     chunks: list[dict], min_tokens: int = MIN_TOKENS, max_tokens: int = MAX_TOKENS
 ) -> list[dict]:
     """
-    Merge any chunk shorter than `min_tokens` into its successor (or predecessor
-    if it's the last chunk), provided the merged result stays <= `max_tokens`.
-    Iterates until stable.
+    Ensure no chunk is shorter than `min_tokens` by merging short chunks
+    with a neighbour.  Two passes per iteration:
+
+    - Forward pass: short chunk absorbs the next chunk.
+    - Backward pass: remaining short chunks absorb into the previous chunk.
+      This handles trailing sections (Recap, Summary) that have no successor.
+
+    Only merges when the result stays <= `max_tokens`.
     """
     if not chunks:
         return chunks
 
-    changed = True
-    while changed:
-        changed = False
+    for _ in range(10):  # bounded iterations to guarantee termination
+        # --- forward pass ---
         result: list[dict] = []
         i = 0
         while i < len(chunks):
@@ -367,13 +422,40 @@ def _merge_short_chunks(
                         }
                     )
                     i += 2
-                    changed = True
                     continue
             result.append(c)
             i += 1
+
+        # --- backward pass ---
+        # Absorbs each short chunk into its predecessor (handles trailing sections
+        # like "Recap" / "Summary" that have no successor to merge forward into).
+        back: list[dict] = []
+        for c in result:
+            if c["token_count"] < min_tokens and back:
+                prev = back[-1]
+                merged_text = prev["text"] + "\n\n" + c["text"]
+                merged_tokens = count_tokens(merged_text)
+                if merged_tokens <= max_tokens:
+                    back[-1] = {
+                        "chunk_id": prev["chunk_id"],
+                        "source_url": prev["source_url"],
+                        "heading_path": prev["heading_path"] or c["heading_path"],
+                        "text": merged_text,
+                        "token_count": merged_tokens,
+                    }
+                    continue
+            back.append(c)
+        result = back
+
+        if result == chunks:
+            break
         chunks = result
 
-    return chunks
+    # Drop fragments that remain below min_tokens and could not be merged
+    # (e.g. an entire page whose content is < min_tokens with no neighbour from
+    # the same page to absorb into).  These micro-fragments hurt retrieval
+    # precision more than they help recall.
+    return [c for c in chunks if c["token_count"] >= min_tokens]
 
 
 # ---------------------------------------------------------------------------
@@ -402,7 +484,7 @@ def ingest(out_path: Path, cache_dir: Path) -> None:
             html = fetch_page(url, cache_dir)
             chunks = chunk_html(html, source_url=url)
             all_chunks.extend(chunks)
-            logger.info("[%d/%d] %s → %d chunks", i, len(urls), url, len(chunks))
+            logger.info("[%d/%d] %s -> %d chunks", i, len(urls), url, len(chunks))
         except Exception as exc:
             logger.warning("SKIP %s: %s", url, exc)
 
@@ -412,7 +494,7 @@ def ingest(out_path: Path, cache_dir: Path) -> None:
             fh.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
     logger.info("Wrote %d chunks to %s", len(all_chunks), out_path)
-    print(f"Done. {len(all_chunks)} chunks → {out_path}")
+    print(f"Done. {len(all_chunks)} chunks -> {out_path}")
 
 
 # ---------------------------------------------------------------------------
