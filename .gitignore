@@ -1,0 +1,38 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Data — raw pages cache is large; chunks are regenerated
+data/raw_pages/
+data/chunks.jsonl
+
+# Model caches (large binaries)
+.cache/huggingface/
+.cache/torch/
+
+# Env
+.env
+*.env
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test / coverage
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Eval reports (committed selectively)
+# eval/reports/ is kept — reports are intentionally committed for the portfolio

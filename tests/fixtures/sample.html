@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Query Parameters - FastAPI</title>
+</head>
+<body>
+  <header class="md-header">
+    <nav class="md-header__inner">FastAPI header nav — should be ignored</nav>
+  </header>
+  <main class="md-main">
+    <div class="md-main__inner">
+      <div class="md-sidebar md-sidebar--primary">
+        <p>Sidebar content that should be excluded</p>
+      </div>
+      <div class="md-content">
+        <article class="md-content__inner md-typeset">
+
+          <h1 id="query-parameters">Query Parameters</h1>
+
+          <p>When you declare other function parameters that are not part of the path parameters,
+          they are automatically interpreted as "query" parameters. Query parameters are the set
+          of key-value pairs that go after the <code>?</code> in a URL, separated by
+          <code>&amp;</code> characters. For example, in the URL
+          <code>http://127.0.0.1:8000/items/?skip=0&amp;limit=10</code>, the query parameters are
+          <code>skip</code> with a value of <code>0</code> and <code>limit</code> with a value
+          of <code>10</code>. As they are part of the URL they are naturally strings, but when you
+          declare them with Python types they are converted to that type and validated against it.
+          The same process that applies to path parameters also applies to query parameters,
+          giving you automatic validation, automatic conversion, and automatic documentation in
+          the interactive API docs.</p>
+
+          <h2 id="declaring-query-parameters">Declaring Query Parameters</h2>
+
+          <p>To declare query parameters with FastAPI, you simply add them as function parameters
+          that are not present in the path string. FastAPI automatically detects these and treats
+          them as query parameters. Each query parameter can have a Python type annotation and a
+          default value. FastAPI validates that the incoming request provides a value of the correct
+          type. If no value is provided by the client, the parameter uses its declared default.
+          This makes it very easy to create flexible APIs that allow clients to filter, sort, or
+          paginate results by passing query parameters. FastAPI also automatically generates
+          interactive documentation for all query parameters at <code>/docs</code> and
+          <code>/redoc</code>, making it trivial for API consumers to understand what parameters
+          are available and how to use them correctly without reading any external documentation.</p>
+
+          <pre><code class="language-python">from fastapi import FastAPI
+
+app = FastAPI()
+
+fake_items_db = [{"item_name": "Foo"}, {"item_name": "Bar"}, {"item_name": "Baz"}]
+
+
+@app.get("/items/")
+async def read_items(skip: int = 0, limit: int = 10):
+    return fake_items_db[skip : skip + limit]
+</code></pre>
+
+          <p>In this example the function has two query parameters: <code>skip</code> and
+          <code>limit</code>, both with integer types and default values of <code>0</code> and
+          <code>10</code> respectively. When a client calls <code>GET /items/</code> without any
+          query parameters, FastAPI uses the defaults and returns the first ten items. When calling
+          <code>GET /items/?skip=2&amp;limit=5</code>, FastAPI converts the string values
+          <code>"2"</code> and <code>"5"</code> to integers before passing them to the function.
+          If a client passes an invalid value such as <code>?skip=foo</code>, FastAPI automatically
+          returns a 422 Unprocessable Entity response with a detailed error message explaining
+          exactly which field failed validation and what type was expected. This gives you robust
+          input validation with essentially no extra code compared to traditional frameworks where
+          you would need to write manual validation logic for every endpoint parameter.</p>
+
+          <h2 id="optional-query-parameters">Optional Query Parameters</h2>
+
+          <p>You can also declare optional query parameters by setting their default value to
+          <code>None</code>. When a query parameter is optional, the client is not required to
+          provide it in the request. Inside your route function you can check whether the parameter
+          is <code>None</code> to determine whether the client actually sent it. Optional query
+          parameters give you flexibility to expose filtering or feature-toggling parameters
+          without requiring them from every caller. FastAPI correctly marks these parameters as
+          optional in the auto-generated API documentation, showing that they have a default value
+          of null. Combining required and optional query parameters allows you to design expressive
+          APIs where some behavior is always controlled by the client while other aspects fall back
+          to sensible defaults when the client does not specify a preference.</p>
+
+          <pre><code class="language-python">from fastapi import FastAPI
+from typing import Optional
+
+app = FastAPI()
+
+
+@app.get("/items/{item_id}")
+async def read_item(item_id: str, q: Optional[str] = None):
+    if q:
+        return {"item_id": item_id, "q": q}
+    return {"item_id": item_id}
+</code></pre>
+
+          <h3 id="required-query-parameters">Required Query Parameters</h3>
+
+          <p>If you want to make a query parameter required, simply do not provide a default value.
+          FastAPI will then require the client to provide that parameter in every request. If the
+          client fails to provide a required query parameter, FastAPI returns a 422 Unprocessable
+          Entity error automatically, with a clear message identifying which parameter is missing.
+          This approach lets you enforce required parameters without writing any manual validation
+          code yourself. The auto-generated documentation clearly distinguishes required parameters
+          from optional ones, so API consumers immediately understand what they must supply. This
+          is a key feature of FastAPI's declarative style: you define what your API expects using
+          ordinary Python function signatures, and FastAPI handles validation, documentation, and
+          all error responses entirely on your behalf. This dramatically reduces boilerplate
+          compared to frameworks that require explicit parameter extraction and conditional checks
+          before any business logic can run.</p>
+
+          <pre><code class="language-python">from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/items/{item_id}")
+async def read_user_item(item_id: str, needy: str):
+    item = {"item_id": item_id, "needy": needy}
+    return item
+</code></pre>
+
+          <h2 id="multiple-path-and-query-parameters">Multiple Path and Query Parameters</h2>
+
+          <p>You can declare multiple path parameters and query parameters simultaneously in the
+          same route function. FastAPI is smart enough to distinguish path parameters from query
+          parameters based solely on whether a function parameter appears inside curly braces in
+          the path string. Any parameter that appears in the path template (for example
+          <code>{item_id}</code> or <code>{user_id}</code>) is treated as a path parameter. Any
+          other parameter is treated as a query parameter regardless of its position in the
+          function signature. This means you can build complex routes with multiple path and
+          query parameters in a natural and readable way without any framework-specific decorators
+          or annotations beyond the standard Python type hints you would write anyway. The
+          auto-generated interactive documentation accurately reflects all parameters and their
+          types and constraint metadata, so developers consuming your API understand exactly what
+          they need to provide before writing a single line of client code.</p>
+
+          <pre><code class="language-python">from fastapi import FastAPI
+from typing import Optional
+
+app = FastAPI()
+
+
+@app.get("/users/{user_id}/items/{item_id}")
+async def read_user_item(
+    user_id: int,
+    item_id: str,
+    q: Optional[str] = None,
+    short: bool = False,
+):
+    item = {"item_id": item_id, "owner_id": user_id}
+    if q:
+        item.update({"q": q})
+    if not short:
+        item.update({"description": "This is an amazing item that has a long description"})
+    return item
+</code></pre>
+
+          <p>In this example <code>user_id</code> and <code>item_id</code> are path parameters
+          because they appear in the path string as <code>{user_id}</code> and
+          <code>{item_id}</code>. The parameters <code>q</code> and <code>short</code> are query
+          parameters because they are not part of the path string. Notice how <code>short</code>
+          is declared as a boolean: FastAPI automatically interprets query string values such as
+          <code>true</code>, <code>1</code>, <code>yes</code>, <code>on</code> as Python
+          <code>True</code>, and <code>false</code>, <code>0</code>, <code>no</code>,
+          <code>off</code> as Python <code>False</code>. This means boolean query parameters
+          work intuitively for clients without any custom parsing logic in your route handlers.
+          FastAPI handles all the type coercion automatically, letting your code operate
+          on proper Python objects rather than raw strings from the request URL.</p>
+
+        </article>
+      </div>
+    </div>
+  </main>
+  <footer class="md-footer">
+    <p>Footer — should be ignored</p>
+  </footer>
+</body>
+</html>
