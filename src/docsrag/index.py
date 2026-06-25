@@ -49,7 +49,9 @@ def build(chunks_path: Path | None = None) -> None:
 
     client = _client()
 
-    client.recreate_collection(
+    if client.collection_exists(settings.qdrant_collection):
+        client.delete_collection(settings.qdrant_collection)
+    client.create_collection(
         collection_name=settings.qdrant_collection,
         vectors_config=VectorParams(size=DENSE_DIM, distance=Distance.COSINE),
     )
@@ -77,13 +79,13 @@ def dense_search(query: str, k: int = 5) -> list[tuple[dict, float]]:
     """Return top-k chunks by dense cosine similarity, sorted by score desc."""
     client = _client()
     query_vec = embed_dense([query])[0]
-    hits = client.search(
+    result = client.query_points(
         collection_name=settings.qdrant_collection,
-        query_vector=query_vec,
+        query=query_vec,
         limit=k,
         with_payload=True,
     )
-    return [(hit.payload or {}, hit.score) for hit in hits]
+    return [(hit.payload or {}, hit.score) for hit in result.points]
 
 
 # ---------------------------------------------------------------------------

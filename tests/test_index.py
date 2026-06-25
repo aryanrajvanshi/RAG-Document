@@ -52,9 +52,9 @@ def test_build_recreates_collection(chunks_file: Path) -> None:
 
         build(chunks_file)
 
-        mock_client.recreate_collection.assert_called_once()
-        _, kwargs = mock_client.recreate_collection.call_args
-        assert kwargs["collection_name"] == "fastapi_docs" or True  # collection name from settings
+        mock_client.create_collection.assert_called_once()
+        _, kwargs = mock_client.create_collection.call_args
+        assert "collection_name" in kwargs
 
 
 def test_build_upserts_all_chunks(chunks_file: Path) -> None:
@@ -134,6 +134,13 @@ def _fake_hit(idx: int, score: float) -> Any:
     return hit
 
 
+def _mock_query_result(hits: list[Any]) -> MagicMock:
+    """Wrap fake hits in a mock that mimics query_points() return value."""
+    result = MagicMock()
+    result.points = hits
+    return result
+
+
 def test_dense_search_returns_k_results() -> None:
     k = 3
     fake_hits = [_fake_hit(i, 1.0 - i * 0.1) for i in range(k)]
@@ -144,7 +151,7 @@ def test_dense_search_returns_k_results() -> None:
     ):
         mock_client = MagicMock()
         mock_client_fn.return_value = mock_client
-        mock_client.search.return_value = fake_hits
+        mock_client.query_points.return_value = _mock_query_result(fake_hits)
 
         results = dense_search("how do I declare a query parameter?", k=k)
 
@@ -161,7 +168,7 @@ def test_dense_search_sorted_by_score_desc() -> None:
     ):
         mock_client = MagicMock()
         mock_client_fn.return_value = mock_client
-        mock_client.search.return_value = fake_hits
+        mock_client.query_points.return_value = _mock_query_result(fake_hits)
 
         results = dense_search("query", k=3)
 
@@ -178,7 +185,7 @@ def test_dense_search_returns_chunk_dicts() -> None:
     ):
         mock_client = MagicMock()
         mock_client_fn.return_value = mock_client
-        mock_client.search.return_value = fake_hits
+        mock_client.query_points.return_value = _mock_query_result(fake_hits)
 
         results = dense_search("path parameter", k=1)
 
