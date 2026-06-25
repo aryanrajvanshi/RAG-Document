@@ -11,6 +11,8 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
     "tiktoken>=0.7",
+    "qdrant-client>=1.9",
+    "tqdm>=4.0",
 ]
 
 [project.optional-dependencies]
