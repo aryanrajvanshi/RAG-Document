@@ -20,8 +20,8 @@ what comes next.  Keep it updated as each day closes.
 | Day | Topic | Status |
 |-----|-------|--------|
 | 1 | Ingestion: fetch, clean, chunk | ✅ Done (2026-06-24) |
-| 2 | Dense embeddings + Qdrant index | 🔲 Next |
-| 3 | Hybrid retrieval + reranking | 🔲 |
+| 2 | Dense embeddings + Qdrant index | ✅ Done (2026-06-25) |
+| 3 | Hybrid retrieval + reranking | 🔲 Next |
 | 4 | Eval set + harness | 🔲 |
 | 5 | Generation: cite-or-refuse | 🔲 |
 | 6 | FastAPI service + Langfuse + Docker | 🔲 |
@@ -708,6 +708,11 @@ Never commit `data/chunks.jsonl`, `data/raw_pages/`, `.env`, or model caches.
 5. **RAGAS + local Ollama** — RAGAS expects a LangChain-compatible LLM interface.
    Use `langchain_community.llms.Ollama` or the newer `langchain_ollama` package.
    Pin to a compatible version if RAGAS breaks on import.
-6. **Ollama inside Docker** — the app container reaches the host's Ollama via
+6. **Qdrant client API changes** — `recreate_collection` and `client.search` are
+   deprecated/removed in `qdrant-client>=1.9`. Use `collection_exists` +
+   `delete_collection` + `create_collection`, and `client.query_points(...)` whose
+   results are accessed via `.points`. The mock in tests must mock `query_points`
+   (not `search`) and return an object with a `.points` attribute.
+7. **Ollama inside Docker** — the app container reaches the host's Ollama via
    `host.docker.internal:11434` (works on Docker Desktop for Mac/Windows;
    on Linux use `--add-host host.docker.internal:host-gateway`).
